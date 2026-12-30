@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>EHE bookings</title>
+<style>
+:root{--bg:#faf7f2;--card:#fff;--ink:#2f2a24;--muted:#756c62;--line:#e3dbcf;--green:#2f6b4a;--greenbg:#e6f1ea;--amber:#7d5a10;--amberbg:#fbf0d4;--red:#9a4342;--redbg:#f6e4e2}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);color-scheme:light;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Georgia,"Times New Roman",serif;font-weight:400;line-height:1.15;margin:0}
+h1{font-size:clamp(28px,5vw,38px)}h2{font-size:22px}h3{font-size:18px}
+p{margin:0}button,input,select,textarea{font:inherit;color:inherit}
+a{color:var(--green)}
+:focus-visible{outline:3px solid var(--green);outline-offset:2px}
+.wrap{max-width:1080px;margin:0 auto;padding:0 max(16px,3vw)}
+header.top{padding:22px 0 0}
+header.top .who{color:var(--muted);font-size:15px;margin-top:4px}
+nav{display:flex;gap:6px;margin:18px 0 24px}
+nav a{flex:1 1 auto;max-width:190px;text-align:center;padding:10px 4px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);text-decoration:none}
+nav a[aria-current=page]{background:var(--ink);border-color:var(--ink);color:#fff}
+.cols{display:grid;gap:28px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:860px){.cols{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}}
+.stackv{display:grid;gap:12px;align-content:start}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+.panel>h2{margin-bottom:10px}
+.muted{color:var(--muted);font-size:15px}
+.row{display:flex;gap:8px 12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.tag{display:inline-block;border-radius:99px;padding:2px 10px;font-size:14px;white-space:nowrap;background:#eee8de;color:#5d554b}
+.tag.ok{background:var(--greenbg);color:var(--green)}.tag.now{background:var(--amberbg);color:var(--amber)}.tag.bad{background:var(--redbg);color:var(--red)}
+.btn{border:1px solid var(--ink);background:var(--ink);color:#fff;border-radius:10px;min-height:44px;padding:0 16px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+.btn.alt{background:var(--card);color:var(--ink);border-color:#cfc5b6}.btn.red{background:var(--red);border-color:var(--red)}
+.link{text-align:left;background:none;border:0;padding:8px 0;min-height:44px;color:var(--green);text-decoration:underline;cursor:pointer}
+input,select,textarea{width:100%;min-height:44px;padding:9px 11px;border:1px solid #cfc5b6;border-radius:10px;background:#fff;font-size:16px}
+label{display:block;font-size:15px;color:var(--muted);margin:10px 0 4px}
+ul.list{list-style:none;margin:0;padding:0}
+ul.list>li{padding:12px 0;border-top:1px solid var(--line)}ul.list>li:first-child{border-top:0;padding-top:2px}
+.todo a{color:inherit;text-decoration:none;display:block}.todo a:hover b{text-decoration:underline}
+.wed{display:grid;grid-template-columns:64px minmax(0,1fr);gap:14px;color:inherit;text-decoration:none;align-items:center}
+.wed:hover{border-color:var(--green)}
+.date{text-align:center;background:var(--greenbg);color:var(--green);border-radius:10px;padding:8px 2px;line-height:1.1;font-size:14px}
+.date b{display:block;font:400 26px/1.1 Georgia,serif}
+.bar{height:8px;border-radius:9px;background:#ece5da;overflow:hidden;margin-top:8px}.bar i{display:block;height:100%;background:var(--green)}
+.item{display:grid;grid-template-columns:28px minmax(0,1fr);gap:4px 12px}
+.mark{width:26px;height:26px;border-radius:50%;border:2px solid #b9ae9e;display:grid;place-items:center;font-size:15px;line-height:1}
+.mark.ok{background:var(--green);border-color:var(--green);color:#fff}.mark.now{border-color:#b8871f;background:var(--amberbg)}.mark.bad{border-color:var(--red);background:var(--redbg)}
+.edit{display:grid;gap:8px;margin-top:10px;max-width:440px}
+.svc{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.chips button[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.seg{display:inline-flex;border:1px solid var(--ink);border-radius:12px;overflow:hidden}.seg a{padding:9px 20px;color:var(--ink);text-decoration:none}.seg a[aria-current]{background:var(--ink);color:#fff}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}.cal .dow{text-align:center;color:var(--muted);font-size:14px}
+.cal button{min-height:74px;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:6px 4px 9px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;position:relative;overflow:hidden}
+.cal button.booked{background:var(--redbg);border-color:#c98987;color:var(--red)}.cal button.hold{background:var(--amberbg);border-color:#d9b45c;color:var(--amber)}.cal button.past{opacity:.45}
+.cal button[aria-pressed=true]{box-shadow:0 0 0 3px var(--ink)}.cal button.disc::after{content:"";position:absolute;inset:auto 0 0;height:7px;background:var(--dc)}
+.cal small{font-size:13px;line-height:1.15;max-width:100%;overflow-wrap:anywhere}.cal .s{display:none}
+@media(max-width:700px){.cal button{min-height:54px;padding-inline:1px}.cal .l{display:none}.cal .s{display:block}}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:12px;font-size:15px;color:var(--muted)}.key i{display:inline-block;width:14px;height:14px;border-radius:4px;border:1px solid #0002;margin-right:6px;vertical-align:-2px}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:11px 10px;border-top:1px solid var(--line);vertical-align:top}thead th{border-top:0;font-weight:400;color:var(--muted);white-space:nowrap}
+th button{background:none;border:0;padding:0;min-height:32px;cursor:pointer;color:var(--muted)}th button[data-on]{color:var(--ink);font-weight:600}.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.nw{white-space:nowrap}
+@media(max-width:700px){table,tbody,tr,td{display:block}thead{display:none}tr{border-top:1px solid var(--line);padding:12px 0}tr:first-child{border-top:0}td{border:0;padding:3px 0}td.num{text-align:left}td[data-l]::before{content:attr(data-l);display:inline-block;width:92px;color:var(--muted)}td:empty{display:none}td .svc{display:inline-flex}}
+.check{display:flex;gap:10px;align-items:center;color:var(--ink);margin:12px 0}.check input{width:22px;min-height:22px;height:22px;flex:none;accent-color:var(--green)}
+.pick{display:grid;gap:8px;margin-top:10px}.pick .btn{justify-content:space-between;text-align:left;gap:12px;padding:8px 14px;flex-wrap:wrap}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin:0}
+.facts dt{color:var(--muted);font-size:14px}.facts dd{margin:0;overflow-wrap:anywhere}
+.big{font:400 28px/1.1 Georgia,serif}
+dialog{border:0;border-radius:16px;padding:22px;width:min(520px,calc(100vw - 24px));max-height:88vh;overflow:auto;color:var(--ink);background:var(--card)}
+dialog::backdrop{background:#2f2a2499}
+dialog ul{padding-left:20px;margin:6px 0 12px}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:12px;padding:6px 16px;display:flex;gap:14px;align-items:center;width:max-content;max-width:calc(100vw - 24px)}
+#toast[hidden]{display:none}#toast button{background:none;border:0;color:#fff;text-decoration:underline;min-height:44px;cursor:pointer}
+main{padding-bottom:90px}
+.center{text-align:center;padding:18vh 16px 0}.busy main,.busy dialog{opacity:.6;pointer-events:none}.err{color:var(--red)}
+.top .row{align-items:start}.pre{white-space:pre-line;overflow-wrap:anywhere}a.link{display:inline-flex;align-items:center}[hidden]{display:none!important}
+@media(prefers-reduced-motion:no-preference){main,dialog{transition:opacity .15s}}
+</style>
+</head>
+<body>
+<div id="signin" class="center" hidden><h1>EHE bookings</h1><p style="margin:14px 0 22px">Sign in with your Google account.</p><div id="gbtn" style="display:inline-block;min-height:44px"></div><p id="signErr" class="err" role="alert" style="margin-top:16px"></p></div>
+<p id="loading" class="center muted">Loading your bookings…</p>
+<div class="wrap" id="app" hidden><header class="top" id="top"></header><main id="main"></main></div>
+<dialog id="dlg" aria-labelledby="dlgT"></dialog>
+<div id="toast" role="status" hidden></div>
+<script>
+var API = "https://script.google.com/macros/s/AKfycby3ervI-InBK_EJlIw_RhC56gilmvx1GZAsI80gEVNbtpY5dGPNFYtoB0hklQrNJbfQ/exec", CLIENT_ID = "1049514533403-q7iou34fm9u8r7ffn03rffjut4sahp5d.apps.googleusercontent.com";
+</script>
+<script src="app.js?v=29411773"></script>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+</body>
+</html>
