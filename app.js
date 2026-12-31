@@ -12,7 +12,7 @@ const usd = n => '$' + Number(n).toLocaleString('en-US', { maximumFractionDigits
 const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { return null; } };
 const FILES = 'https://app.honeybook.com/app/files_hub';
 
-let D = null, session = store('eheBookingSession'), loadedAt = 0, open = '', q = '', flt = '', srt = 'date', dir = 1, mo = '', sel = '', timer, saving = false;
+let D = null, session = store('eheBookingSession'), loadedAt = 0, open = '', q = '', flt = '', srt = 'date', dir = 1, mo = '', sel = '', timer, saving = false, markQ = [], sending = [];
 
 // ---- talking to the server ----
 function call(fn, ...args) {
@@ -22,7 +22,7 @@ function call(fn, ...args) {
     .then(r => { if (!r.ok) throw new Error(r.error); return r.data; }, e => { throw e.message && !/JSON/i.test(e.message) ? e : new Error('The booking sheet didn’t answer. Try again.'); });
 }
 const signedOut = e => /^SIGNED_OUT/.test(e.message);
-function take(d) { D = d; loadedAt = Date.now(); mo = mo || D.today.slice(0, 7); $('loading').hidden = true; $('signin').hidden = true; $('app').hidden = false; }
+function take(d) { D = d; [...sending, ...markQ].forEach(paint); loadedAt = Date.now(); mo = mo || D.today.slice(0, 7); $('loading').hidden = true; $('signin').hidden = true; $('app').hidden = false; }
 function signIn(err) {
   D = null; $('loading').hidden = true; $('app').hidden = true; $('signin').hidden = false; $('signErr').textContent = err || '';
   if (window.PREVIEW) { $('gbtn').innerHTML = '<button class="btn" id="demo">Sign in (preview)</button>'; $('demo').onclick = () => got('peter'); return; }
@@ -49,6 +49,24 @@ function act(done, fn, req, undo) {
   return call(fn, session, req).then(d => { take(d); open = ''; draw(); toast(typeof done === 'function' ? done(d.result) : done, undo && (() => undo(d.result))); return d.result; },
     e => { if (signedOut(e)) { store('eheBookingSession', null); signIn('Please sign in again.'); $('toast').hidden = true; } else toast(e.message, null, true); })
     .finally(() => { saving = false; document.body.classList.remove('busy'); });
+}
+/** Done and its Undo show right away and save in the background, so a whole list can be cleared without waiting. */
+function paint(m) {
+  const v = m.on ? { at: '', by: D.me, back: false } : null, c = by(m.id), z = D.zelle.find(x => x.id === m.key);
+  if (m.key === 'sign') { if (c) c.signDone = v; } else if (z) z.mark = v;
+}
+function mark(id, key, on) {
+  const m = { id, key, on }; markQ.push(m); paint(m); draw();
+  toast(on ? 'Moved to Done' : 'Back on your list', () => mark(id, key, !on)); send();
+}
+function send() {
+  if (sending.length || !markQ.length) return;
+  sending = markQ; markQ = [];
+  call('bookMarkDone', session, sending).then(d => { sending = []; if (saving) return; take(d); if (!open && !$('dlg').open && document.activeElement?.id !== 'note') draw(); }, e => {
+    sending = []; markQ = [];
+    if (signedOut(e)) { store('eheBookingSession', null); signIn('Please sign in again.'); $('toast').hidden = true; }
+    else load(true).then(() => toast('That didn’t save, so it’s back the way it was. ' + e.message, null, true));
+  }).finally(send);
 }
 let undoFn = null;
 function toast(t, undo, stay) {
@@ -83,9 +101,10 @@ const items = c => ITEMS.filter(i => i.k === 'fee' ? inv(c) || /^(draft ready|re
 const recv = (w, d) => d ? w + ' ' + short(d) : '';
 const val = (c, i) => ({ sign: () => c.contract === 'signed' ? 'Signed by you and the couple' : '', folder: () => recv('Sent', c.folder), quest: () => recv('Received', c.quest), time: () => recv('Received', c.time), ins: () => recv('Received', c.ins),
   coi: () => c.coiHand ? 'Marked complete by hand' : c.coiAuto ? 'All on file' : '', fee: () => c.feeSent ? 'Invoice sent ' + short(c.feeSent) : '', flip: () => c.flip ? usd(c.flip) : '' }[i.k] || (() => c[i.k]))();
-const state = (c, i) => val(c, i) ? 'ok' : i.k === 'sign' ? (c.contract === 'needs us' ? (c.signed && c.signed < add(D.today, -7) ? 'bad' : 'now') : c.contract === 'waiting on couple' ? 'now' : 'later')
+const state = (c, i) => val(c, i) ? 'ok' : i.k === 'sign' ? (c.contract === 'needs us' && c.signDone ? (c.signDone.back ? 'bad' : 'now') : c.contract === 'needs us' ? (c.signed && c.signed < add(D.today, -7) ? 'bad' : 'now') : c.contract === 'waiting on couple' ? 'now' : 'later')
   : i.k === 'folder' && !c.email ? 'later' : i.opt || left(c) > i.start + 1 ? 'later' : left(c) < i.due ? 'bad' : 'now';
 function why(c, i) {
+  if (i.k === 'sign' && c.contract === 'needs us' && c.signDone) return c.signDone.back ? 'Marked done, but HoneyBook still showed it unsigned at the last check' : 'Marked done by ' + c.signDone.by;
   if (i.k === 'sign') return c.contract === 'needs us' ? 'They signed' + (c.signed ? ' ' + short(c.signed) : '') + '. It still needs yours' : 'Sent' + (c.contractSent ? ' ' + short(c.contractSent) : '') + ', not signed yet';
   if (i.k === 'folder') return 'The automatic email hasn’t gone out. It was due ' + short(before(c, 60));
   const d = 'ue ' + short(before(c, i.due));
@@ -93,16 +112,17 @@ function why(c, i) {
   if (i.k === 'fee') return (/^review/i.test(c.feeStatus) ? c.feeStatus : /^draft ready/i.test(c.feeStatus) ? 'The invoice' + (inv(c) ? ' for ' + usd(inv(c)) : '') + ' is ready to send' : 'Waiting for the final guest count') + '. D' + d;
   return 'D' + d;
 }
-function todos(c) {
+const todos = c => tasks(c).filter(t => !t.wait), waiting = c => tasks(c).filter(t => t.wait);
+function tasks(c) {
   if (!/ and | & /i.test(c.name) || c.status || c.date < D.today) return [];
-  const out = zs(c).filter(z => /^(awaiting approval|review)/i.test(z.hbNote) && !/received, but the next installment/i.test(z.hbNote)).map(z => ({ t: /^await/i.test(z.hbNote) ? 'Approve a ' + usd(z.amt) + ' Zelle payment' : 'Check a ' + usd(z.amt) + ' Zelle payment', d: 'From ' + z.from + ', ' + short(z.date), s: 'now', us: 1, link: zlink(z) }));
+  const out = zs(c).filter(z => /^(awaiting approval|review)/i.test(z.hbNote) && !/received, but the next installment/i.test(z.hbNote)).map(z => ({ t: /^await/i.test(z.hbNote) ? 'Approve a ' + usd(z.amt) + ' Zelle payment' : 'Check a ' + usd(z.amt) + ' Zelle payment', d: z.mark?.back ? 'Marked done, but the last check still couldn’t confirm it' : 'From ' + z.from + ', ' + short(z.date), s: z.mark?.back ? 'bad' : 'now', us: 1, link: zlink(z), key: z.id, m: z.mark, wait: z.mark && !z.mark.back }));
   const l = late(c); if (l) out.push({ t: 'Payment of ' + usd(l.amt) + ' is late', d: 'Was due ' + short(l.due), s: 'bad' });
   return out.concat(items(c).filter(i => ['now', 'bad'].includes(state(c, i))).map(i => {
     const us = i.k === 'sign' ? c.contract === 'needs us' : i.k === 'fee' ? /^(draft ready|review)/i.test(c.feeStatus) : i.k === 'coord' ? c.ours === 'yes' : i.us;
-    return { t: i.k === 'sign' ? us ? 'Sign their contract' : 'Contract not signed yet' : i.k === 'fee' && us ? 'Send the labor and flip fee invoice' : i.t, d: why(c, i), s: state(c, i), us, link: us && (i.k === 'sign' ? c.contractLink || FILES : i.k === 'fee' ? FILES : '') };
+    return { t: i.k === 'sign' ? us ? 'Sign their contract' : 'Contract not signed yet' : i.k === 'fee' && us ? 'Send the labor and flip fee invoice' : i.t, d: why(c, i), s: state(c, i), us, key: us && i.k === 'sign' ? 'sign' : '', fee: us && i.k === 'fee', m: us && i.k === 'sign' ? c.signDone : null, wait: us && i.k === 'sign' && c.signDone && !c.signDone.back, link: us && (i.k === 'sign' ? c.contractLink || FILES : i.k === 'fee' ? c.feeLink || FILES : '') };
   }));
 }
-const zlink = z => (z.hbNote.match(/https:\/\/[^\s)\]]+/) || [FILES])[0];
+const zlink = z => (z.hbNote.match(/https:\/\/[^\s)\]]+/) || [by(z.c)?.invLink || FILES])[0];
 const ours = c => todos(c).filter(t => t.us), theirs = c => todos(c).filter(t => !t.us);
 
 // ---- pieces ----
@@ -120,10 +140,11 @@ const ext = (u, t, cls = 'btn alt') => `<a class="${cls}" href="${esc(u)}" targe
 
 // ---- home ----
 function home() {
-  const rank = x => x.t.s === 'bad' ? 0 : 1, u = live().flatMap(c => ours(c).map(t => ({ c, t }))).sort((a, b) => rank(a) - rank(b)), z = zo(), n = u.length + (z.length ? 1 : 0);
+  const rank = x => x.t.s === 'bad' ? 0 : 1, u = live().flatMap(c => ours(c).map(t => ({ c, t }))).sort((a, b) => rank(a) - rank(b)), done = live().flatMap(c => waiting(c).map(t => ({ c, t }))), z = zo(), n = u.length + (z.length ? 1 : 0);
   const known = new Set(live().map(c => c.date)), out = D.out.filter(o => !o.signed && !known.has(o.date)), w = live().filter(c => theirs(c).length);
   return `<div class="cols"><section class="stackv"><h2>${n ? n + (n === 1 ? ' thing' : ' things') + ' for you to do' : 'Nothing for you to do'}</h2>
-  ${n ? `<div class="panel"><ul class="list">${z.length ? `<li class="row"><span><b>Match ${z.length} Zelle ${z.length > 1 ? 'payments' : 'payment'}</b><br><span class="muted">${usd(z.reduce((a, x) => a + x.amt, 0))} from ${z.slice(0, 3).map(x => esc(x.from)).join(', ')}${z.length > 3 ? ' and others' : ''}</span></span><a class="btn alt" href="#payments">Match</a></li>` : ''}${u.map(({ c, t }) => `<li class="row"><span style="flex:1 1 220px"><b>${esc(t.t)}</b> ${t.s === 'bad' ? tag('bad', 'Late') : ''}<br><a href="${href(c)}">${esc(c.name)}</a>, ${short(c.date)}<br><span class="muted">${esc(t.d)}</span></span>${t.link ? ext(t.link, 'Open HoneyBook') : `<a class="btn alt" href="${href(c)}">Open</a>`}</li>`).join('')}</ul></div>` : ''}
+  ${n ? `<div class="panel"><ul class="list">${z.length ? `<li class="row"><span><b>Match ${z.length} Zelle ${z.length > 1 ? 'payments' : 'payment'}</b><br><span class="muted">${usd(z.reduce((a, x) => a + x.amt, 0))} from ${z.slice(0, 3).map(x => esc(x.from)).join(', ')}${z.length > 3 ? ' and others' : ''}</span></span><a class="btn alt" href="#payments">Match</a></li>` : ''}${u.map(({ c, t }) => `<li class="row"><span style="flex:1 1 220px"><b>${esc(t.t)}</b> ${t.s === 'bad' ? tag('bad', t.m?.back ? 'Not verified' : 'Late') : ''}<br><a href="${href(c)}">${esc(c.name)}</a>, ${short(c.date)}<br><span class="muted">${esc(t.d)}</span></span>${t.link ? `<span class="row">${ext(t.link, t.link === FILES ? 'Open HoneyBook' : t.key === 'sign' ? 'Open contract' : 'Open invoice')}${t.key ? `<button class="btn" data-done="${esc(t.key)}" data-id="${esc(c.id)}" aria-label="Done: ${esc(t.t + ', ' + c.name)}">Done</button>` : t.fee ? `<button class="btn" data-sent="${esc(c.id)}" aria-label="Mark sent: ${esc(c.name)}">Mark sent</button>` : ''}</span>` : `<a class="btn alt" href="${href(c)}">Open</a>`}</li>`).join('')}</ul></div>` : ''}
+  ${done.length ? `<h2 style="margin-top:12px">Done, waiting to be verified</h2><div class="panel"><p class="muted">These clear on their own once HoneyBook confirms them. Contracts are checked every hour from 7 AM to 9 PM, and Zelle payments at 7:30 AM, 12:30 PM and 5:30 PM. Anything HoneyBook still shows as not done goes back on your list.</p><ul class="list" style="margin-top:12px">${done.map(({ c, t }) => `<li class="row"><span style="flex:1 1 220px"><b>${esc(t.t)}</b><br><a href="${href(c)}">${esc(c.name)}</a>, ${short(c.date)}<br><span class="muted">Marked done by ${esc(t.m.by)}</span></span><button class="link" data-undone="${esc(t.key)}" data-id="${esc(c.id)}" aria-label="Put back: ${esc(t.t + ', ' + c.name)}">Put back</button></li>`).join('')}</ul></div>` : ''}
   <h2 style="margin-top:12px">Waiting on couples</h2>
   ${out.length ? `<div class="panel"><h3>Contracts out, not signed yet</h3><ul class="list" style="margin-top:8px">${out.map(o => `<li class="row"><b>${esc(o.name)}</b><span class="muted">${short(o.date)}${o.sent ? ', sent ' + short(o.sent) : ''}</span></li>`).join('')}</ul></div>` : ''}
   ${w.map(c => `<div class="panel"><div class="row"><h3><a href="${href(c)}" style="color:inherit">${esc(c.name)}</a></h3><span class="muted">${days(c)}</span></div><ul class="list" style="margin-top:10px">${theirs(c).map(t => `<li><div class="row"><b>${esc(t.t)}</b>${t.s === 'bad' ? tag('bad', 'Late') : ''}</div><span class="muted">${esc(t.d)}</span></li>`).join('')}</ul></div>`).join('') || (out.length ? '' : '<p class="panel muted">Nothing right now.</p>')}
@@ -195,10 +216,10 @@ function vendors() {
 function item(c, i) {
   const s = state(c, i), v = val(c, i), e = !i.auto && c.hasRow, url = /^https?:/.test(v), pre = i.k === 'coord' && c.ours === 'yes' && !v ? 'info@foreverenchantedevents.com' : i.k === 'flip' ? c.flip || '' : v;
   const more = e && open === i.k ? `<div class="edit"><input id="in-${i.k}" aria-label="${i.t}" value="${esc(pre)}" placeholder="${i.ph}" autocomplete="off"><div class="row" style="justify-content:start"><button class="btn" data-save="${i.k}">Save</button><button class="btn alt" data-open="">Cancel</button></div></div>`
-    : e ? `<button class="link" data-open="${i.k}">${v ? 'Change' : 'Add'}</button>` : i.k === 'sign' && c.contract === 'needs us' ? ext(c.contractLink || FILES, 'Sign it in HoneyBook', 'link')
+    : e ? `<button class="link" data-open="${i.k}">${v ? 'Change' : 'Add'}</button>` : i.k === 'sign' && c.contract === 'needs us' ? (c.signDone && !c.signDone.back ? `<button class="link" data-undone="sign" data-id="${esc(c.id)}">Not signed after all</button>` : `<div class="row" style="justify-content:start">${ext(c.contractLink || FILES, 'Sign it in HoneyBook', 'link')}<button class="link" data-done="sign" data-id="${esc(c.id)}">I signed it</button></div>`)
     : i.k === 'fee' && !v && /^draft ready/i.test(c.feeStatus) ? `<button class="link" data-fee="1">Mark it sent</button>` : i.k === 'fee' && v ? `<button class="link" data-fee="">It wasn’t sent</button>`
     : i.k === 'coi' && c.hasRow && !c.coiAuto ? `<button class="link" data-coi="${c.coiHand ? '' : 1}">${c.coiHand ? 'Not complete after all' : 'I checked these myself, mark complete'}</button>` : '';
-  return `<li class="item"><span class="mark ${s === 'later' ? '' : s}" aria-hidden="true">${s === 'ok' ? '✓' : s === 'bad' ? '!' : ''}</span><div><div class="row"><b>${i.t}</b>${s === 'ok' ? tag('ok', 'Done') : i.k === 'sign' ? tag(s === 'later' ? '' : s, c.contract === 'needs us' ? 'Needs your signature' : c.contract ? 'Waiting on them' : 'Not checked yet') : i.opt ? tag('', 'Optional') : s === 'later' ? tag('', 'Due ' + short(before(c, i.due))) : tag(s, (s === 'bad' ? 'Late, was due ' : 'Due ') + short(before(c, i.due)))}</div>
+  return `<li class="item"><span class="mark ${s === 'later' ? '' : s}" aria-hidden="true">${s === 'ok' ? '✓' : s === 'bad' ? '!' : ''}</span><div><div class="row"><b>${i.t}</b>${s === 'ok' ? tag('ok', 'Done') : i.k === 'sign' ? tag(s === 'later' ? '' : s, c.contract === 'needs us' ? c.signDone && !c.signDone.back ? 'Waiting to be verified' : 'Needs your signature' : c.contract ? 'Waiting on them' : 'Not checked yet') : i.opt ? tag('', 'Optional') : s === 'later' ? tag('', 'Due ' + short(before(c, i.due))) : tag(s, (s === 'bad' ? 'Late, was due ' : 'Due ') + short(before(c, i.due)))}</div>
   ${v ? `<div style="overflow-wrap:anywhere">${url ? ext(v, 'Open the link', '') : esc(v)}</div>` : ['sign', 'coi', 'fee'].includes(i.k) && ['now', 'bad'].includes(s) ? `<div>${esc(why(c, i))}</div>` : ''}<div class="muted">${i.auto ? 'Automatic. ' : ''}${i.h}</div>${more}</div></li>`;
 }
 const BOOTHS = ['', ...['Photo booth', 'Glamour booth', '360 video booth'].flatMap(b => [3, 4, 5].map(h => b + ', ' + h + ' hours'))];
@@ -248,6 +269,8 @@ function draw() {
 addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || !D) return; const d = b.dataset, c = by(cur());
   if ('undo' in d) { const u = undoFn; $('toast').hidden = true; u?.(); }
+  else if (d.done) mark(d.id, d.done, true); else if (d.undone) mark(d.id, d.undone, false);
+  else if (d.sent) { const k = by(d.sent); saveField(k, 'feeSent', true, 'Invoice marked sent'); }
   else if ('shut' in d) $('dlg').close();
   else if ('refresh' in d) { toast('Refreshing…', null, true); load().then(() => D && toast('Up to date')); }
   else if ('out' in d) { store('eheBookingSession', null); session = null; window.google?.accounts?.id?.disableAutoSelect(); signIn(); }
@@ -284,6 +307,6 @@ addEventListener('change', e => {
 addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id?.startsWith('in-')) document.querySelector(`[data-save="${e.target.id.slice(3)}"]`)?.click(); });
 addEventListener('hashchange', () => { open = ''; q = ''; if ($('dlg').open) $('dlg').close(); draw(); scrollTo(0, 0); });
 // Coming back to the page after a while: get fresh data, unless something is being typed.
-addEventListener('visibilitychange', () => { const n = $('note'); if (!document.hidden && D && !saving && Date.now() - loadedAt > 12e4 && !open && !$('dlg').open && !(n && n.value.trim() !== by(cur())?.note) && !$('hn')?.value) load(true); });
+addEventListener('visibilitychange', () => { const n = $('note'); if (!document.hidden && D && !saving && !sending.length && Date.now() - loadedAt > 12e4 && !open && !$('dlg').open && !(n && n.value.trim() !== by(cur())?.note) && !$('hn')?.value) load(true); });
 session ? load() : signIn();
 }
